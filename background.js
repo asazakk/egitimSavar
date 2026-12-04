@@ -20,6 +20,20 @@ if (typeof importScripts === 'function') {
 }
 
 const MAX_UNSLOTTED = 3;
+const ENABLED_KEY = 'uekEnabled';
+
+function isEnabledValue(value) {
+  return value !== false;
+}
+
+async function readEnabled() {
+  try {
+    const data = await api.storage.local.get(ENABLED_KEY);
+    return isEnabledValue(data[ENABLED_KEY]);
+  } catch (_) {
+    return true;
+  }
+}
 
 // --- rapor deposu ---
 const REPORT_KEY = 'uekReport';
@@ -215,7 +229,16 @@ async function refreshAction() {
   const Core = globalThis.UEKReportCore;
   if (!actionApi || !Core) return;
   try {
-    const data = await api.storage.local.get([REPORT_KEY, 'uekQueue']);
+    const data = await api.storage.local.get([REPORT_KEY, 'uekQueue', ENABLED_KEY]);
+    if (!isEnabledValue(data[ENABLED_KEY])) {
+      await actionApi.setTitle({ title: 'egitimSavar · pasif' });
+      await actionApi.setBadgeText({ text: 'off' });
+      await actionApi.setBadgeBackgroundColor({ color: '#6b7280' });
+      if (typeof actionApi.setBadgeTextColor === 'function') {
+        await actionApi.setBadgeTextColor({ color: '#ffffff' });
+      }
+      return;
+    }
     const sum = Core.summarize(data[REPORT_KEY], data.uekQueue || [], Date.now());
     const badge = Core.badgeFor(sum);
     await actionApi.setTitle({ title: Core.tooltipText(sum) });
@@ -239,9 +262,14 @@ function scheduleActionRefresh() {
   }, 400);
 }
 
-// Rapor veya kuyruk değişince; heartbeat gelmeyen (takılan/kapanan) durumlar için alarmla da
+// Rapor, kuyruk veya güç anahtarı değişince; heartbeat gelmeyen durumlar için alarmla da
 api.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes[REPORT_KEY] || changes.uekQueue)) scheduleActionRefresh();
+  if (area !== 'local') return;
+  if (changes[REPORT_KEY] || changes.uekQueue || changes[ENABLED_KEY]) scheduleActionRefresh();
+  if (Object.prototype.hasOwnProperty.call(changes, ENABLED_KEY)
+      && !isEnabledValue(changes[ENABLED_KEY].newValue)) {
+    stopAll().catch(() => {});
+  }
 });
 
 function ensureRefreshAlarm() {
@@ -887,11 +915,17 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'uek-open-tabs') {
-    return respondAsync(sendResponse, () => serialized(() => openInTabs(message)));
+    return respondAsync(sendResponse, () => serialized(async () => {
+      if (!(await readEnabled())) return { error: 'Eklenti pasif. Popup’tan aktifleştirin.', opened: 0, skipped: 0, failed: 0 };
+      return openInTabs(message);
+    }));
   }
 
   if (message.type === 'uek-open-trainings') {
-    return respondAsync(sendResponse, () => serialized(() => openTrainings(message)));
+    return respondAsync(sendResponse, () => serialized(async () => {
+      if (!(await readEnabled())) return { error: 'Eklenti pasif. Popup’tan aktifleştirin.', opened: 0, queued: 0, skipped: 0 };
+      return openTrainings(message);
+    }));
   }
 
   if (message.type === 'uek-clear-queue') {

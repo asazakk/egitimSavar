@@ -588,7 +588,9 @@
     const d = ev.data;
     if (d.kind === 'ready') {
       visibility.guardReady = true;
+      postGuard('set-enabled', { enabled: state.userEnabled !== false });
     } else if (d.kind === 'tick') {
+      if (state.stopped || state.userEnabled === false) return;
       visibility.lastGuardTickAt = Date.now();
       safeTick();
       if (Date.now() - visibility.lastBeatAt > 3500) {
@@ -620,8 +622,15 @@
     }
   }
 
-  function installFocusGuards() {
+  let guardListening = false;
+  function ensureGuardListener() {
+    if (guardListening) return;
+    guardListening = true;
     on(window, 'message', onGuardMessage);
+  }
+
+  function installFocusGuards() {
+    ensureGuardListener();
     on(window, 'focus', resumeAfterVisibility, true);
     trackTimeout(() => {
       if (!visibility.guardReady) {
@@ -1108,35 +1117,27 @@
   }
 
   // --- boot ---
+  const ENABLED_KEY = 'uekEnabled';
+  state.userEnabled = true;
   state.mode = adapter.detectMode(ctx);
-  let version = '';
-  try {
-    version = extApi.runtime.getManifest().version;
-  } catch (_) { /* ignore */ }
-  log('Başlatıldı.', 'v' + version, 'platform=' + adapter.id, 'mod=' + state.mode, location.href.slice(0, 120));
 
-  on(window, 'error', (ev) => {
-    const src = String((ev && ev.filename) || '');
-    if (!/^(moz|chrome)-extension:/.test(src)) return;
-    fail('Betik hatası:', (ev.message || 'bilinmeyen') + ' @' + src.split('/').pop() + ':' + ev.lineno);
-  });
-
-  installFocusGuards();
-  installMuteHooks();
-  if (state.mode !== 'parent' || adapter.id === 'uek') {
-    muteAll();
-  }
-  startDomWatch();
-
-  if (state.mode !== 'parent') {
-    waitForMedia();
-  } else {
-    log('Üst frame: katalog / kabuk izleyici aktif.', `platform=${adapter.id}`);
+  function isEnabledValue(value) {
+    return value !== false;
   }
 
-  trackInterval(safeTick, CONFIG.pollMs);
-  trackInterval(sendHeartbeat, CONFIG.heartbeatMs);
-  sendHeartbeat();
+  async function readEnabled() {
+    try {
+      const data = await extApi.storage.local.get(ENABLED_KEY);
+      return isEnabledValue(data[ENABLED_KEY]);
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function applyEnabled(enabled) {
+    state.userEnabled = !!enabled;
+    postGuard('set-enabled', { enabled: state.userEnabled });
+  }
 
   async function detectManagedTab() {
     if (window !== window.top) return;
@@ -1156,10 +1157,46 @@
     }
   }
 
+  function startAutomation() {
+    let version = '';
+    try {
+      version = extApi.runtime.getManifest().version;
+    } catch (_) { /* ignore */ }
+    log('Başlatıldı.', 'v' + version, 'platform=' + adapter.id, 'mod=' + state.mode, location.href.slice(0, 120));
+
+    on(window, 'error', (ev) => {
+      const src = String((ev && ev.filename) || '');
+      if (!/^(moz|chrome)-extension:/.test(src)) return;
+      fail('Betik hatası:', (ev.message || 'bilinmeyen') + ' @' + src.split('/').pop() + ':' + ev.lineno);
+    });
+
+    installFocusGuards();
+    installMuteHooks();
+    if (state.mode !== 'parent' || adapter.id === 'uek') {
+      muteAll();
+    }
+    startDomWatch();
+
+    if (state.mode !== 'parent') {
+      waitForMedia();
+    } else {
+      log('Üst frame: katalog / kabuk izleyici aktif.', `platform=${adapter.id}`);
+    }
+
+    trackInterval(safeTick, CONFIG.pollMs);
+    trackInterval(sendHeartbeat, CONFIG.heartbeatMs);
+    sendHeartbeat();
+
+    if (window === window.top) {
+      detectManagedTab();
+      askTabIcon();
+    }
+  }
+
   state.messageListener = (message, _sender, sendResponse) => {
     if (!message) return undefined;
     if (message.type === 'uek-tab-icon' && window === window.top) {
-      if (message.key) paintTabIcon(message.key);
+      if (message.key && state.userEnabled !== false && !state.stopped) paintTabIcon(message.key);
       return undefined;
     }
     if (message.type === 'uek-stop') {
@@ -1176,16 +1213,34 @@
   };
   extApi.runtime.onMessage.addListener(state.messageListener);
 
-  if (window === window.top) {
-    detectManagedTab();
-    askTabIcon();
-  }
+  try {
+    extApi.storage.onChanged.addListener((changes, area) => {
+      if (area !== 'local' || !Object.prototype.hasOwnProperty.call(changes, ENABLED_KEY)) return;
+      const enabled = isEnabledValue(changes[ENABLED_KEY].newValue);
+      applyEnabled(enabled);
+      if (!enabled) {
+        if (!state.stopped) {
+          warn('Eklenti pasife alındı.');
+          stop({ keepListener: true });
+        } else if (window === window.top) {
+          paintTabIcon('stopped');
+        }
+        return;
+      }
+      if (state.stopped) {
+        try {
+          location.reload();
+        } catch (_) { /* ignore */ }
+      }
+    });
+  } catch (_) { /* storage API yok */ }
 
   window.__uekExt = {
     stop,
     getState: () => ({
       platform: adapter.id,
       mode: state.mode,
+      enabled: state.userEnabled !== false,
       targetRate: currentTargetRate(),
       quizPaused: state.quizPaused,
       hasMedia: !!state.boundMedia,
@@ -1193,4 +1248,21 @@
       heldSlide: state.heldSlide,
     }),
   };
+
+  ensureGuardListener();
+
+  (async () => {
+    const enabled = await readEnabled();
+    applyEnabled(enabled);
+    if (!enabled) {
+      state.stopped = true;
+      log('Pasif: otomasyon kapalı. Popup’tan aktifleştirin.');
+      if (window === window.top) paintTabIcon('stopped');
+      return;
+    }
+    startAutomation();
+  })().catch(() => {
+    applyEnabled(true);
+    startAutomation();
+  });
 })();

@@ -62,7 +62,7 @@ Eğitim sekmesini aç, bırak. Simgeye tıklayınca canlı durum görünür.
 | Kırmızı `!` | Takıldı ya da hata |
 | Gri sayı | Sırada bekleyen |
 
-**Durdurmak için:** simge → **Ayrıntılı raporu aç** → **Tümünü durdur**.
+**Durdurmak için:** simge → üstteki anahtarı kapat (pasife al) veya **Rapor** → **Tümünü durdur**.
 
 ## Birden fazla ekran
 
@@ -85,6 +85,15 @@ npx web-ext build --source-dir .
 `web-ext-artifacts/` içindeki `.zip` dosyasını `.xpi` yap → `about:addons` → dişli → **Dosyadan eklenti yükle…**. İmzasız paket reddedilirse AMO'da imzalat.
 
 ## Sürüm notları
+
+<details>
+<summary><b>1.8.1</b> · pasife al anahtarı ve geliştirici bağlantıları</summary>
+
+- Popup’a modern **Aktif / Pasif** anahtarı eklendi; kapalıyken otomasyon, sayfa koruması ve yeni eğitim açma durur, simgede `off` rozeti görünür
+- Pasiften aktife alınca açık eğitim sekmelerinin yenilenmesi gerekir; anahtar `storage` üzerinden content ve page-guard ile senkron tutulur
+- Popup altında geliştirici bağlantıları: [GitHub](https://github.com/asazakk) ve [Blog](https://abdurrahmansazak.tr)
+
+</details>
 
 <details>
 <summary><b>1.8.0</b> · çoklu platform mimarisi ve Udemy desteği</summary>

@@ -24,12 +24,19 @@
 
   const docProto = Document.prototype;
   const realHiddenGet = Object.getOwnPropertyDescriptor(docProto, 'hidden').get;
+  const realHasFocus = typeof docProto.hasFocus === 'function'
+    ? docProto.hasFocus
+    : function hasFocusFallback() { return true; };
+
+  /** Popup’taki anahtar; içerik betiği postMessage ile günceller. Varsayılan: açık. */
+  let userEnabled = true;
 
   const isUdemyHost = /(?:^|\.)udemy\.com$/i.test(location.hostname || '');
   const isUdemyLearnPage = () => /^\/course\/(?!draft(?:\/|$))[^/]+\/learn(\/|$)/i.test(location.pathname || '');
   const isUdemyQuizPage = () => /\/learn\/(quiz|practice|coding-exercise)(\/|$)/i.test(location.pathname || '');
   /** UEK'te her zaman etkin; Udemy'de yalnız aktif ders oynatıcısında (katalog/quiz hariç). */
   function mediaGuardActive() {
+    if (!userEnabled) return false;
     if (!isUdemyHost) return true;
     return window === window.top && isUdemyLearnPage() && !isUdemyQuizPage();
   }
@@ -54,14 +61,16 @@
       if (name in proto) Object.defineProperty(proto, name, { configurable: true, get: getter });
     } catch (_) { /* ignore */ }
   }
-  define(docProto, 'hidden', () => false);
-  define(docProto, 'visibilityState', () => 'visible');
-  define(docProto, 'webkitHidden', () => false);
-  define(docProto, 'webkitVisibilityState', () => 'visible');
-  define(docProto, 'mozHidden', () => false);
+  define(docProto, 'hidden', () => (userEnabled ? false : realHidden()));
+  define(docProto, 'visibilityState', () => (userEnabled ? 'visible' : (realHidden() ? 'hidden' : 'visible')));
+  define(docProto, 'webkitHidden', () => (userEnabled ? false : realHidden()));
+  define(docProto, 'webkitVisibilityState', () => (userEnabled ? 'visible' : (realHidden() ? 'hidden' : 'visible')));
+  define(docProto, 'mozHidden', () => (userEnabled ? false : realHidden()));
   try {
-    // Sayfa "odak yoksa duraklat" yoklaması yapıyorsa hep odakta görünsün
-    docProto.hasFocus = function hasFocus() { return true; };
+    // Sayfa "odak yoksa duraklat" yoklaması yapıyorsa hep odakta görünsün (pasifte gerçek değer)
+    docProto.hasFocus = function hasFocus() {
+      return userEnabled ? true : realHasFocus.call(this);
+    };
   } catch (_) { /* ignore */ }
 
   // 2) olayları sayfaya ulaşmadan kes; gerçek durumu önce oku ve içerik betiğine bildir
@@ -79,14 +88,16 @@
   // Bu dinleyici sayfanınkilerden önce kaydedildiği için (document_start) önce çalışır;
   // aşağıdaki kesme, sayfanın document/window dinleyicilerine olayı ulaştırmaz.
   window.addEventListener('visibilitychange', (ev) => {
-    ev.stopImmediatePropagation();
+    if (userEnabled) ev.stopImmediatePropagation();
   }, true);
   // Yalnız pencerenin/belgenin kendi blur'ü kesilir. Input/elemanların blur'ü (form doğrulama) korunur.
   window.addEventListener('blur', (ev) => {
+    if (!userEnabled) return;
     if (ev.target === window || ev.target === document) ev.stopImmediatePropagation();
   }, true);
   ['focusout', 'freeze', 'webkitvisibilitychange'].forEach((type) => {
     window.addEventListener(type, (ev) => {
+      if (!userEnabled) return;
       if (ev.target === window || ev.target === document) ev.stopImmediatePropagation();
     }, true);
   });
@@ -333,7 +344,7 @@
     let seq = 0;
 
     flushHiddenRaf = () => {
-      if (!pending.size || !realHidden()) return;
+      if (!userEnabled || !pending.size || !realHidden()) return;
       const batch = Array.from(pending.entries());
       const ts = performance.now();
       batch.forEach(([id, entry]) => {
@@ -405,7 +416,7 @@
     const timers = new Map(); // id -> { cb, args, delay, repeat, due, native, viaWorker }
     let nextId = 1 << 30;
 
-    const workerUsable = () => !clockBroken && realHidden();
+    const workerUsable = () => userEnabled && !clockBroken && realHidden();
 
     function schedule(id, entry, delay) {
       entry.due = Date.now() + delay;
@@ -607,6 +618,12 @@
   window.addEventListener('message', (ev) => {
     if (ev.source !== window || !ev.data || ev.data.__egitimSavar !== true) return;
     const data = ev.data;
+    if (data.kind === 'set-enabled') {
+      userEnabled = data.enabled !== false;
+      if (userEnabled) applyAllMedia();
+      return;
+    }
+    if (!userEnabled) return;
     if (data.kind === 'next-key-cancel') {
       nextKeyToken += 1;
       nextKeyPending = false;

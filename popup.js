@@ -10,11 +10,45 @@
   const selectAll = document.getElementById('select-all');
   const selectLabel = document.getElementById('select-label');
   const startBtn = document.getElementById('start-tabs');
+  const enabledToggle = document.getElementById('enabled-toggle');
+  const powerTitle = document.getElementById('power-title');
+  const powerHint = document.getElementById('power-hint');
+  const ENABLED_KEY = 'uekEnabled';
 
   let found = [];
+  let extensionEnabled = true;
 
   function setStatus(text) {
     statusEl.textContent = text;
+  }
+
+  function isEnabledValue(value) {
+    return value !== false;
+  }
+
+  function paintPower(enabled) {
+    extensionEnabled = !!enabled;
+    document.body.classList.toggle('is-off', !extensionEnabled);
+    enabledToggle.checked = extensionEnabled;
+    enabledToggle.setAttribute('aria-checked', extensionEnabled ? 'true' : 'false');
+    powerTitle.textContent = extensionEnabled ? 'Aktif' : 'Pasif';
+    powerHint.textContent = extensionEnabled
+      ? 'Otomatik izleme çalışıyor'
+      : 'Otomasyon durdu · sayfalar etkilenmez';
+    updateSelection();
+  }
+
+  async function loadEnabled() {
+    const data = await api.storage.local.get(ENABLED_KEY);
+    paintPower(isEnabledValue(data[ENABLED_KEY]));
+  }
+
+  async function setEnabled(enabled) {
+    paintPower(enabled);
+    await api.storage.local.set({ [ENABLED_KEY]: !!enabled });
+    setStatus(enabled
+      ? 'Eklenti aktif. Açık eğitim sekmelerini yenileyin.'
+      : 'Eklenti pasife alındı. Otomatik izleme durdu.');
   }
 
   function renderSlots(slots) {
@@ -88,7 +122,7 @@
     selectAll.checked = boxes.length > 0 && checked === boxes.length;
     selectAll.indeterminate = checked > 0 && checked < boxes.length;
     selectLabel.textContent = boxes.length ? `Tümünü seç · ${checked}/${boxes.length}` : 'Tümünü seç';
-    startBtn.disabled = total === 0;
+    startBtn.disabled = !extensionEnabled || total === 0;
     startBtn.textContent = total ? `Eş zamanlı başlat (${total})` : 'Eş zamanlı başlat';
   }
 
@@ -162,6 +196,10 @@
   }
 
   async function openSelected() {
+    if (!extensionEnabled) {
+      setStatus('Eklenti pasif. Önce üstteki anahtarı açın.');
+      return;
+    }
     const items = selectedItems();
     if (!items.length) {
       setStatus('Açılacak eğitim seçilmedi.');
@@ -191,6 +229,10 @@
   }
 
   async function startInTabs() {
+    if (!extensionEnabled) {
+      setStatus('Eklenti pasif. Önce üstteki anahtarı açın.');
+      return;
+    }
     const items = selectedItems();
     if (!items.length) {
       setStatus('Başlatılacak eğitim seçilmedi.');
@@ -309,7 +351,11 @@
   }
 
   api.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && (changes.uekReport || changes.uekQueue)) renderLive().catch(() => {});
+    if (area !== 'local') return;
+    if (changes.uekReport || changes.uekQueue) renderLive().catch(() => {});
+    if (Object.prototype.hasOwnProperty.call(changes, ENABLED_KEY)) {
+      paintPower(isEnabledValue(changes[ENABLED_KEY].newValue));
+    }
   });
   // Durum eşikleri (örn. "bağlantı yok") zamanla değişir; heartbeat gelmese de yenile
   setInterval(() => renderLive().catch(() => {}), 3000);
@@ -344,7 +390,14 @@
   document.getElementById('clear-queue').addEventListener('click', () => {
     clearQueue().catch(() => setStatus('Sıra temizlenemedi.'));
   });
+  enabledToggle.addEventListener('change', () => {
+    setEnabled(enabledToggle.checked).catch(() => {
+      paintPower(!enabledToggle.checked);
+      setStatus('Durum kaydedilemedi.');
+    });
+  });
 
+  loadEnabled().catch(() => paintPower(true));
   loadState().catch(() => setStatus('Kayıtlar okunamadı.'));
   renderLive().catch(() => {});
 })();
