@@ -553,6 +553,8 @@
         state.quizPaused = true;
         state.quizLogged = true;
         warn(adapter.quizPauseMessage || 'Sınav göründü — cevabı elle verin.');
+        sendHeartbeat();
+        refreshTabIcon();
       }
       return true;
     }
@@ -560,6 +562,8 @@
       state.quizPaused = false;
       state.quizLogged = false;
       log('Sınav görünümü kalktı — otomatik ilerleme devam ediyor.');
+      sendHeartbeat();
+      refreshTabIcon();
     }
     return false;
   }
@@ -927,6 +931,7 @@
       return;
     }
     sendToBackground({ type: 'uek-heartbeat', data });
+    refreshTabIcon();
   }
 
   // Sekme şeridi simgesi. Anahtarlar report-core statusOf ile aynı.
@@ -940,6 +945,34 @@
     stopped: { bg: '#4b5563', glyph: 'stop' },
   };
   const tabIconHrefCache = Object.create(null);
+
+  /** Yerel durum → sekme ikonu (arka plan gecikmesine bağlı kalmadan). */
+  function localTabIconKey() {
+    if (state.stopped || state.userEnabled === false) return 'stopped';
+    if (state.quizPaused) return 'quiz';
+    if (state.mode === 'parent') return 'running';
+    try {
+      const { player, media } = resolveBundle();
+      if ((media || player) && isPaused(player, media) && !isEnded(player, media)) return 'paused';
+    } catch (_) { /* ignore */ }
+    if (state.heldSlide || Date.now() - state.lastActivityAt > CONFIG.stuckSlideMs) return 'stalled';
+    try {
+      const { player, media } = resolveBundle();
+      if ((media || player) && !isPaused(player, media) && !isEnded(player, media)) return 'playing';
+    } catch (_) { /* ignore */ }
+    return 'running';
+  }
+
+  function refreshTabIcon() {
+    if (window !== window.top) return;
+    // Pasifte her zaman durdu ikonu; UEK kabuğunda medya iframe'de — ikonu arka plan göndersin
+    if (state.stopped || state.userEnabled === false) {
+      paintTabIcon('stopped');
+      return;
+    }
+    if (state.mode === 'parent') return;
+    paintTabIcon(localTabIconKey());
+  }
 
   function tabIconHref(key) {
     if (tabIconHrefCache[key]) return tabIconHrefCache[key];
@@ -1075,6 +1108,7 @@
   function stop(opts) {
     const keepListener = !!(opts && opts.keepListener);
     postGuard('next-key-cancel');
+    postGuard('set-enabled', { enabled: false });
     if (state.stopped) {
       if (!keepListener && state.messageListener) {
         try {
@@ -1083,10 +1117,11 @@
         state.messageListener = null;
       }
       releaseIconKeeper();
+      if (window === window.top) paintTabIcon('stopped');
       return;
     }
     state.stopped = true;
-    if (keepListener && window === window.top) paintTabIcon('stopped');
+    if (window === window.top) paintTabIcon('stopped');
     sendHeartbeat();
     if (!keepListener && state.messageListener) {
       try {
@@ -1137,6 +1172,7 @@
   function applyEnabled(enabled) {
     state.userEnabled = !!enabled;
     postGuard('set-enabled', { enabled: state.userEnabled });
+    if (!state.userEnabled) refreshTabIcon();
   }
 
   async function detectManagedTab() {
@@ -1196,7 +1232,11 @@
   state.messageListener = (message, _sender, sendResponse) => {
     if (!message) return undefined;
     if (message.type === 'uek-tab-icon' && window === window.top) {
-      if (message.key && state.userEnabled !== false && !state.stopped) paintTabIcon(message.key);
+      if (state.stopped || state.userEnabled === false) {
+        paintTabIcon('stopped');
+        return undefined;
+      }
+      if (message.key) paintTabIcon(message.key);
       return undefined;
     }
     if (message.type === 'uek-stop') {
@@ -1215,15 +1255,22 @@
 
   try {
     extApi.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'local' || !Object.prototype.hasOwnProperty.call(changes, ENABLED_KEY)) return;
+      if (area !== 'local') return;
+      if (Object.prototype.hasOwnProperty.call(changes, 'uekStopAllAt')) {
+        if (!state.stopped) {
+          warn('Kullanıcı isteğiyle durduruldu.');
+          stop({ keepListener: true });
+        }
+      }
+      if (!Object.prototype.hasOwnProperty.call(changes, ENABLED_KEY)) return;
       const enabled = isEnabledValue(changes[ENABLED_KEY].newValue);
       applyEnabled(enabled);
       if (!enabled) {
         if (!state.stopped) {
           warn('Eklenti pasife alındı.');
           stop({ keepListener: true });
-        } else if (window === window.top) {
-          paintTabIcon('stopped');
+        } else {
+          refreshTabIcon();
         }
         return;
       }

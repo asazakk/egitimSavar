@@ -230,6 +230,7 @@ async function refreshAction() {
   if (!actionApi || !Core) return;
   try {
     const data = await api.storage.local.get([REPORT_KEY, 'uekQueue', ENABLED_KEY]);
+    const sum = Core.summarize(data[REPORT_KEY], data.uekQueue || [], Date.now());
     if (!isEnabledValue(data[ENABLED_KEY])) {
       await actionApi.setTitle({ title: 'egitimSavar · pasif' });
       await actionApi.setBadgeText({ text: 'off' });
@@ -237,9 +238,9 @@ async function refreshAction() {
       if (typeof actionApi.setBadgeTextColor === 'function') {
         await actionApi.setBadgeTextColor({ color: '#ffffff' });
       }
+      await pushTabIcons(sum, 'stopped');
       return;
     }
-    const sum = Core.summarize(data[REPORT_KEY], data.uekQueue || [], Date.now());
     const badge = Core.badgeFor(sum);
     await actionApi.setTitle({ title: Core.tooltipText(sum) });
     await actionApi.setBadgeText({ text: badge.text });
@@ -667,15 +668,18 @@ function courseSession(session) {
   });
 }
 
-/** Eğitim sekmesinin favicon'unu durum anahtarına göre günceller (yalnız üst çerçeve). */
-async function pushTabIcons(sum) {
+/**
+ * Eğitim sekmesinin favicon'unu durum anahtarına göre günceller (yalnız üst çerçeve).
+ * forceKey verilirse (örn. pasifte 'stopped') tüm açık eğitim sekmelerine o anahtar basılır.
+ */
+async function pushTabIcons(sum, forceKey) {
   if (!api.tabs || !sum) return;
   const wanted = new Map();
   sum.items.forEach((item) => {
     if (item.closed) return;
     const session = item.session;
     if (!courseSession(session) || session.tabId == null) return;
-    wanted.set(session.tabId, item.status.key);
+    wanted.set(session.tabId, forceKey || item.status.key);
   });
   for (const [tabId, key] of wanted) {
     if (tabIconSent.get(tabId) === key) continue;
@@ -737,7 +741,7 @@ async function closeFinishedCourse(sender, reason) {
   return { closed: true };
 }
 
-/** Açık UEK sekmelerindeki tüm çerçevelerde izleyiciyi durdurur. */
+/** Açık eğitim sekmelerindeki izleyiciyi durdurur (tüm çerçeveler storage ile). */
 async function stopAll() {
   const manifest = api.runtime.getManifest();
   const patterns = manifest.host_permissions || [];
@@ -747,6 +751,10 @@ async function stopAll() {
   } catch (_) {
     tabs = [];
   }
+  // Üst çerçeveye mesaj + tüm çerçevelerin dinlediği storage sinyali
+  try {
+    await api.storage.local.set({ uekStopAllAt: Date.now() });
+  } catch (_) { /* ignore */ }
   let stopped = 0;
   for (const tab of tabs) {
     try {

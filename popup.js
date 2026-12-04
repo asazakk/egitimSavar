@@ -11,8 +11,7 @@
   const selectLabel = document.getElementById('select-label');
   const startBtn = document.getElementById('start-tabs');
   const enabledToggle = document.getElementById('enabled-toggle');
-  const powerTitle = document.getElementById('power-title');
-  const powerHint = document.getElementById('power-hint');
+  const enabledLabel = document.getElementById('enabled-label');
   const ENABLED_KEY = 'uekEnabled';
 
   let found = [];
@@ -31,10 +30,10 @@
     document.body.classList.toggle('is-off', !extensionEnabled);
     enabledToggle.checked = extensionEnabled;
     enabledToggle.setAttribute('aria-checked', extensionEnabled ? 'true' : 'false');
-    powerTitle.textContent = extensionEnabled ? 'Aktif' : 'Pasif';
-    powerHint.textContent = extensionEnabled
-      ? 'Otomatik izleme çalışıyor'
-      : 'Otomasyon durdu · sayfalar etkilenmez';
+    enabledToggle.setAttribute('aria-label', extensionEnabled ? 'Eklenti aktif' : 'Eklenti pasif');
+    enabledLabel.title = extensionEnabled
+      ? 'Aktif — tıkla, pasife al'
+      : 'Pasif — tıkla, aktifleştir';
     updateSelection();
   }
 

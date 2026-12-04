@@ -28,8 +28,12 @@
     ? docProto.hasFocus
     : function hasFocusFallback() { return true; };
 
-  /** Popup’taki anahtar; içerik betiği postMessage ile günceller. Varsayılan: açık. */
-  let userEnabled = true;
+  /**
+   * Popup’taki anahtar; içerik betiği postMessage ile günceller.
+   * Varsayılan kapalı: içerik betiği “açık” demeden arka plan zorlaması yapılmaz
+   * (pasifte izleme sürmesin, sayfa yüklenirken erken play olmasın).
+   */
+  let userEnabled = false;
 
   const isUdemyHost = /(?:^|\.)udemy\.com$/i.test(location.hostname || '');
   const isUdemyLearnPage = () => /^\/course\/(?!draft(?:\/|$))[^/]+\/learn(\/|$)/i.test(location.pathname || '');
@@ -273,6 +277,33 @@
     eachLightMedia(holdPlaying);
     clickStartControls();
     applyPlayerVolumes();
+  }
+
+  /** Pasife geçince zorlanan oynatmayı bırak; sayfa gerçek görünürlüğü görsün. */
+  function releaseHold() {
+    eachLightMedia((el) => {
+      if (!isMediaEl(el) || el.ended) return;
+      try {
+        origPause.call(el);
+      } catch (_) { /* ignore */ }
+    });
+    try {
+      if (typeof videojs !== 'undefined' && typeof videojs.getPlayers === 'function') {
+        const all = videojs.getPlayers() || {};
+        Object.keys(all).forEach((key) => {
+          const player = all[key];
+          if (!player || typeof player.pause !== 'function') return;
+          try {
+            player.pause();
+          } catch (_) { /* ignore */ }
+        });
+      }
+    } catch (_) { /* ignore */ }
+    lastReported = null;
+    report(realHidden());
+    try {
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));
+    } catch (_) { /* ignore */ }
   }
 
   function keepBackgroundMedia() {
@@ -619,8 +650,11 @@
     if (ev.source !== window || !ev.data || ev.data.__egitimSavar !== true) return;
     const data = ev.data;
     if (data.kind === 'set-enabled') {
-      userEnabled = data.enabled !== false;
+      const next = data.enabled !== false;
+      if (next === userEnabled) return;
+      userEnabled = next;
       if (userEnabled) applyAllMedia();
+      else releaseHold();
       return;
     }
     if (!userEnabled) return;

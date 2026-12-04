@@ -87,6 +87,17 @@ npx web-ext build --source-dir .
 ## Sürüm notları
 
 <details>
+<summary><b>1.8.2</b> · pasifte arka plan izleme kapalı, sekme ikonları düzeltildi</summary>
+
+- Pasife alınca `page-guard` arka plan zorlamasını bırakır, medyayı duraklatır ve sayfaya gerçek görünürlük sinyali verir; içerik betiği onaylamadan koruma açılmaz
+- “Tümünü durdur” ve pasif anahtarı tüm çerçevelere `storage` ile ulaşır; iframe içindeki oynatıcı da durur
+- Sekme ikonları duruma göre netleşti: oynatılıyor (yeşil ▶), çalışıyor (mavi ●), duraklatıldı (turuncu ⏸), dokunma gerekli (turuncu ?), takıldı (kırmızı !)
+- Duraklatıldı takıldan önce gösterilir; sınav/dokunma anında ikon ve heartbeat hemen güncellenir
+- Aktif/pasif anahtarı ayrı kart yerine üst çubukta **Rapor** düğmesinin soluna kompakt toggle olarak taşındı
+
+</details>
+
+<details>
 <summary><b>1.8.1</b> · pasife al anahtarı ve geliştirici bağlantıları</summary>
 
 - Popup’a modern **Aktif / Pasif** anahtarı eklendi; kapalıyken otomasyon, sayfa koruması ve yeni eğitim açma durur, simgede `off` rozeti görünür

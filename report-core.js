@@ -40,16 +40,17 @@
       return { key: 'stopped', label: 'Durduruldu', cls: 'b-off', hint: 'Süre/tıklama limiti ya da kullanıcı durdurdu.' };
     }
     if (frames.some((f) => f.quiz && !f.stopped)) {
-      return { key: 'quiz', label: 'Sınav bekliyor', cls: 'b-warn', hint: 'Cevabı elle verin.' };
+      return { key: 'quiz', label: 'Dokunma gerekli', cls: 'b-warn', hint: 'Cevabı elle verin.' };
     }
     const main = mainFrame(frames);
+    // Duraklatıldı, takıldan önce: video gerçekten durmuşsa durak ikonu gösterilsin
+    if (main && main.hasMedia && main.paused === true && !main.stopped) {
+      return { key: 'paused', label: 'Duraklatıldı', cls: 'b-warn', hint: 'Video durmuş; oynatma yeniden denenecek.' };
+    }
     if (main && !main.stopped && (main.held || main.idleSec > STALL_SEC)) {
       return { key: 'stalled', label: 'Takıldı', cls: 'b-bad', hint: `${main.idleSec} sn'dir ilerleme yok.` };
     }
-    if (main && main.hasMedia && main.paused === true) {
-      return { key: 'paused', label: 'Duraklatıldı', cls: 'b-warn', hint: 'Video durmuş; oynatma yeniden denenecek.' };
-    }
-    if (main && main.paused === false) {
+    if (main && main.hasMedia && main.paused === false) {
       return {
         key: 'playing',
         label: 'Oynatılıyor',
@@ -176,6 +177,7 @@
     }
     if (sum.stalled || sum.nolink || sum.openErrors) return { text: '!', color: '#d93025' };
     if (sum.quiz) return { text: '?', color: '#f29900' };
+    if (sum.paused) return { text: String(sum.open), color: '#d97706' };
     return { text: String(sum.open), color: '#1a7f37' };
   }
 
